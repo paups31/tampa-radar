@@ -35,11 +35,17 @@
   const WGRID = { lat0: 24.5, lat1: 31.0, lon0: -87.5, lon1: -79.5, step: 1.0 };
   const FL = { s: 23.0, n: 32.5, w: -89.0, e: -78.0 };
   const BASE_KM = 1.1;                  // typical Florida summer/winter convective cloud base
-  const RAIN_P = 1.6, WIND_P = 7;       // animation loop lengths (s)
+  const RAIN_P = 1.6, WIND_P = 7, ROT_P = 2.4;   // animation loop lengths (s)
+  // Rotation highlight levels: radar tornado vortex signature, strong mesocyclone (strength rank 5+), weaker rotation.
+  const ROT = [null,
+    { label: 'Weak rotation', color: [255, 214, 80] },
+    { label: 'Strong rotation (mesocyclone)', color: [255, 140, 30] },
+    { label: 'Tornado vortex signature', color: [255, 55, 75] }];
+  const rotLevel = s => s.tvs ? 3 : s.mesoRank >= 5 ? 2 : s.meso ? 1 : 0;
   const KEY = 'storm3d.v1', WCACHE = 'storm3d.wind.v1', WS_CACHE = 'windshear.data.v1';
 
   let prefs = { clouds: 'solid', opSolid: 92, opSee: 30, rain: true, wind: true, lv: { '850hPa': true, '700hPa': false, '500hPa': true, '300hPa': true },
-    tracks: true, ground: true, labels: true, animate: true, vex: 3 };
+    tracks: true, ground: true, labels: true, animate: true, vex: 3, rot: true, fade: false };
   try { const p = JSON.parse(localStorage.getItem(KEY) || '{}'); Object.assign(prefs, p, { lv: { ...prefs.lv, ...(p.lv || {}) } }); } catch { /* ignore */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* ignore */ } };
 
@@ -88,6 +94,12 @@
         <label><input type="checkbox" data-p="animate"> <span class="s3-dot" style="background:#58a6ff"></span>Animate rain &amp; wind</label>
       </div>
       <div class="s3-grp">
+        <div class="s3-h">Rotation</div>
+        <label><input type="checkbox" data-p="rot"> <span class="s3-dot" style="background:linear-gradient(90deg,#ffd650,#ff8c1e,#ff374b)"></span>Highlight areas of rotation</label>
+        <label><input type="checkbox" data-p="fade"> <span class="s3-dot" style="background:#6e7681"></span>Fade storms without rotation</label>
+        <div id="s3RotList" class="s3-list"></div>
+      </div>
+      <div class="s3-grp">
         <label class="s3-row">Height &times;<b id="s3VexV"></b> <input id="s3Vex" type="range" min="1" max="6" step="0.5"></label>
         <div class="s3-btns">
           <button type="button" id="s3Tampa">Fly to Tampa</button>
@@ -105,6 +117,7 @@
     <div class="s3-bottom">
       <div id="s3Stats" class="s3-stats"></div>
       <div id="s3WLeg" class="s3-wleg"></div>
+      <div id="s3RotLeg" class="s3-wleg"></div>
     </div>
     <div id="s3Busy" class="s3-busy" hidden>Loading…</div>`;
   wrap.appendChild(ov);
@@ -180,12 +193,19 @@
     for (const r of fresh) {
       const top = (r.p.top || 0) * 0.3048;
       const dup = kept.find(k => Math.hypot((k.lat - r.lat) * 111.32, (k.lon - r.lon) * 111.32 * COS(r.lat)) < 6);
-      if (dup) { if (!TDWR.has(r.p.nexrad) && top > dup.topKm) dup.topKm = top; continue; }
+      if (dup) {
+        if (!TDWR.has(r.p.nexrad) && top > dup.topKm) dup.topKm = top;
+        // Rotation seen by any radar counts for the storm.
+        if (r.p.tvs && r.p.tvs !== 'NONE') dup.tvs = true;
+        if (r.p.meso && r.p.meso !== 'NONE') { dup.meso = true; dup.mesoRank = Math.max(dup.mesoRank, parseInt(r.p.meso, 10) || 1); }
+        continue;
+      }
       const p = r.p;
       kept.push({
         id: `${p.nexrad}-${p.storm_id}`, radar: p.nexrad, sid: p.storm_id, lat: r.lat, lon: r.lon, t: r.t,
         dbz: p.max_dbz, topKm: TDWR.has(p.nexrad) ? Math.max(top, typicalTop(p.max_dbz)) : top, vil: p.vil || 0, poh: p.poh || 0, posh: p.posh || 0, hail: p.max_size || 0,
-        meso: p.meso && p.meso !== 'NONE', tvs: p.tvs && p.tvs !== 'NONE',
+        meso: !!p.meso && p.meso !== 'NONE', tvs: !!p.tvs && p.tvs !== 'NONE',
+        mesoRank: p.meso && p.meso !== 'NONE' ? (parseInt(p.meso, 10) || 1) : 0,
         mph: (p.sknt || 0) * 1.15078, toDeg: ((p.drct || 0) + 180) % 360,
       });
     }
@@ -386,14 +406,33 @@
       const km = s.mph * 1.609 * 0.5, rad = s.toDeg * Math.PI / 180;
       return { s, from: [s.lon, s.lat], to: offset(s.lat, s.lon, Math.sin(rad) * km, Math.cos(rad) * km) };
     });
-    scene = { puffs, drops, streams, tracks, storms, shapes };
+    // Rotation: spinning rings at 3 heights around each rotating storm (mesocyclones sit ~5,000-20,000 ft up),
+    // turning counter-clockwise like Northern Hemisphere storm rotation.
+    const rot = [], rings = [];
+    for (const s of storms) {
+      const lvl = rotLevel(s);
+      if (!lvl) continue;
+      const sh = shapes.get(s.id);
+      rot.push({ s, lvl, R: sh.R, top: sh.top });
+      [1.6, 3.4, 5.4].filter(z => z < sh.top).forEach((zKm, i) => {
+        const rad = sh.R * (1.4 - i * 0.12), path = [], ts = [], phase = i * 0.33 * ROT_P;
+        for (let k = 0; k <= 48; k++) {
+          const a = (k / 48) * Math.PI * 2;
+          path.push(offset(s.lat, s.lon, Math.cos(a) * rad, Math.sin(a) * rad)); ts.push(phase + (k / 48) * ROT_P);
+        }
+        rings.push({ s, lvl, zKm, path, ts }, { s, lvl, zKm, path, ts: ts.map(t => t + ROT_P) });
+      });
+    }
+    scene = { puffs, drops, streams, tracks, storms, shapes, rot, rings };
   }
 
   // ---------------- render ----------------
   const TIP = { background: 'rgba(13,17,23,.94)', color: '#e6edf3', fontSize: '12px', borderRadius: '6px', padding: '7px 9px', border: '1px solid #30363d', maxWidth: '260px' };
   function stormTip(s) {
     const sh = scene?.shapes.get(s.id);
-    const flags = [s.tvs ? '<b style="color:#ff5b5b">Tornado vortex signature</b>' : '', s.meso ? '<b style="color:#ffb347">Rotation (mesocyclone)</b>' : ''].filter(Boolean).join('<br>');
+    const lvl = rotLevel(s);
+    const flags = lvl ? `<b style="color:rgb(${ROT[lvl].color.join(',')})">${ROT[lvl].label}</b>${s.mesoRank ? ` <span style="color:#8b949e">(strength ${s.mesoRank})</span>` : ''}` +
+      (s.tvs && s.meso ? '<br><span style="color:#ffb347">also a mesocyclone</span>' : '') : '';
     return `<b>Storm ${s.sid}</b> <span style="color:#8b949e">(${s.radar} radar)</span><br>` +
       `${s.dbz} dBZ max · tops ~${ft(s.topKm).toLocaleString()} ft<br>` +
       `VIL ${s.vil} kg/m² · hail chance ${s.poh}%${s.hail ? ` (up to ${s.hail} in)` : ''}<br>` +
@@ -429,18 +468,52 @@
         widthUnits: 'pixels', getWidth: d => clamp(1.4 + d.spd / 30, 1.4, 4), capRounded: true, jointRounded: true,
         updateTriggers: { getPath: vex } }));
     }
+    // Rotation: tint rotating storms toward their level color; optionally fade every other cloud.
+    const rotOn = prefs.rot && scene.rot.length > 0, fade = rotOn && prefs.fade;
+    const cloudColor = d => {
+      const lvl = rotOn && d.s ? rotLevel(d.s) : 0;
+      if (lvl) { const c = ROT[lvl].color, k = 0.38; return [0, 1, 2].map(i => Math.round(d.c[i] * (1 - k) + c[i] * k)).concat(alpha); }
+      const a = d.rc ? Math.round(alpha * 0.7) : alpha;
+      return [...d.c, fade ? Math.round(a * 0.22) : a];
+    };
+    if (rotOn) {
+      const pulse = 1 + 0.18 * Math.sin(animT * 3.2);
+      L2.push(new deck.ScatterplotLayer({ id: 's3-rot-ground', data: scene.rot, getPosition: d => [d.s.lon, d.s.lat, 80],
+        getRadius: d => d.R * 1000 * 1.55 * pulse, stroked: true, filled: true, lineWidthUnits: 'pixels', getLineWidth: 3,
+        getLineColor: d => [...ROT[d.lvl].color, 255], getFillColor: d => [...ROT[d.lvl].color, 45],
+        updateTriggers: { getRadius: pulse } }));
+      L2.push(new deck.ColumnLayer({ id: 's3-rot-glow', data: scene.rot, getPosition: d => [d.s.lon, d.s.lat], diskResolution: 24,
+        radius: 1, getElevation: d => d.top * 1000 * vex, extruded: true, getFillColor: d => [...ROT[d.lvl].color, 55],
+        getRadius: d => d.R * 1000 * 0.55, material: false, pickable: true, parameters: { depthWriteEnabled: false },
+        updateTriggers: { getElevation: vex } }));
+    }
     L2.push(new deck.SimpleMeshLayer({ id: 's3-clouds', data: scene.puffs, mesh: SPHERE,
       getPosition: d => [d.lon, d.lat, d.z * 1000 * vex], getScale: d => [d.sx * 1000, d.sy * 1000, d.sz * 1000 * vex],
-      getColor: d => [...d.c, d.rc ? Math.round(alpha * 0.7) : alpha], pickable: true, autoHighlight: !see, highlightColor: [255, 236, 160, 90],
+      getColor: cloudColor, pickable: true, autoHighlight: !see, highlightColor: [255, 236, 160, 90],
       material: { ambient: 0.62, diffuse: 0.5, shininess: 6, specularColor: [28, 28, 30] },
-      parameters: see ? { depthWriteEnabled: false } : { depthWriteEnabled: true },
-      updateTriggers: { getPosition: vex, getScale: vex, getColor: alpha } }));
-    if (prefs.labels) {
-      const lab = scene.storms.filter(s => s.dbz >= 45).sort((a, b) => b.dbz - a.dbz).slice(0, 8);
+      parameters: see || fade ? { depthWriteEnabled: false } : { depthWriteEnabled: true },
+      updateTriggers: { getPosition: vex, getScale: vex, getColor: [alpha, rotOn, fade] } }));
+    if (rotOn) {
+      // Spinning rings drawn on top of the clouds so rotation stays visible even inside solid clouds.
+      L2.push(new deck.TripsLayer({ id: 's3-rot-rings', data: scene.rings, getPath: d => d.path.map(p => [p[0], p[1], d.zKm * 1000 * vex]),
+        getTimestamps: d => d.ts, getColor: d => [...ROT[d.lvl].color, 255], currentTime: ROT_P + (animT % ROT_P), trailLength: ROT_P * 0.62,
+        fadeTrail: true, widthUnits: 'pixels', getWidth: d => d.lvl === 3 ? 5 : 4, capRounded: true, jointRounded: true,
+        parameters: { depthCompare: 'always' }, updateTriggers: { getPath: vex } }));
+    }
+    if (prefs.labels || rotOn) {
+      const rotating = rotOn ? scene.rot.map(r => r.s) : [];
+      const strongest = prefs.labels ? scene.storms.filter(s => s.dbz >= 45 && !rotating.includes(s)).sort((a, b) => b.dbz - a.dbz).slice(0, 8) : [];
+      const lab = [...rotating.slice(0, 12), ...strongest];
       L2.push(new deck.TextLayer({ id: 's3-labels', data: lab, characterSet: 'auto',
         getPosition: s => [s.lon, s.lat, (scene.shapes.get(s.id)?.top || 10) * 1000 * vex + 2500],
-        getText: s => `${s.dbz} dBZ${s.mph > 2 ? ` · ${compass(s.toDeg)} ${Math.round(s.mph)} mph` : ''}${s.tvs ? ' · TVS' : s.meso ? ' · rotation' : ''}`,
-        getSize: 11, getColor: s => s.tvs ? [255, 120, 120, 255] : [255, 255, 255, 255], fontWeight: 700,
+        getText: s => {
+          const lvl = rotOn ? rotLevel(s) : 0;
+          const tag = lvl ? ['', 'weak rotation · ', 'ROTATION · ', 'TORNADO SIGNATURE · '][lvl] : '';
+          return `${tag}${s.dbz} dBZ${s.mph > 2 ? ` · ${compass(s.toDeg)} ${Math.round(s.mph)} mph` : ''}${!rotOn && s.tvs ? ' · TVS' : !rotOn && s.meso ? ' · rotation' : ''}`;
+        },
+        getSize: s => rotOn && rotLevel(s) >= 2 ? 13 : 11,
+        getColor: s => { const lvl = rotOn ? rotLevel(s) : 0; return lvl ? [...ROT[lvl].color, 255] : s.tvs ? [255, 120, 120, 255] : [255, 255, 255, 255]; },
+        updateTriggers: { getText: rotOn, getSize: rotOn, getColor: rotOn }, fontWeight: 700,
         outlineWidth: 3, outlineColor: [13, 17, 23, 255], fontSettings: { sdf: true }, billboard: true,
         fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif', parameters: { depthCompare: 'always' } }));
     }
@@ -469,6 +542,8 @@
     ov.querySelectorAll('[data-p]').forEach(cb => { cb.checked = !!prefs[cb.dataset.p]; });
     ov.querySelectorAll('[data-lv]').forEach(cb => { cb.checked = !!prefs.lv[cb.dataset.lv]; cb.disabled = !prefs.wind; });
     $('#s3Levels').classList.toggle('off', !prefs.wind);
+    const fadeCb = ov.querySelector('[data-p="fade"]');
+    fadeCb.disabled = !prefs.rot; fadeCb.closest('label').classList.toggle('s3-off', !prefs.rot);
     $('#s3Vex').value = prefs.vex; $('#s3VexV').textContent = prefs.vex;
   }
 
@@ -481,8 +556,23 @@
       : '<span class="muted">No storms within 120 mi of Tampa right now.</span>';
     $('#s3List').querySelectorAll('.s3-st').forEach(b => b.addEventListener('click', () => {
       const s = near[+b.dataset.i].s;
-      m3?.flyTo({ center: [s.lon, s.lat], zoom: 9.2, pitch: 62, bearing: m3.getBearing(), duration: 1600 });
+      m3?.flyTo({ center: [s.lon, s.lat], zoom: 8.4, pitch: 58, bearing: m3.getBearing(), duration: 1600 });
     }));
+    // Rotating storms, strongest rotation first, nearest Tampa breaking ties.
+    const rotList = (stormData?.storms || []).filter(s => rotLevel(s)).map(s => ({ s, lvl: rotLevel(s), mi: miFromTampa(s.lat, s.lon) }))
+      .filter(x => x.mi < 200).sort((a, b) => b.lvl - a.lvl || a.mi - b.mi).slice(0, 6);
+    $('#s3RotList').innerHTML = !stormData ? '' : rotList.length ? rotList.map((x, i) =>
+      `<button type="button" class="s3-st s3-rot" data-r="${i}" style="border-left:3px solid rgb(${ROT[x.lvl].color.join(',')})">` +
+      `<b style="color:rgb(${ROT[x.lvl].color.join(',')})">${ROT[x.lvl].label}</b><br><span>${fromTampa(x.s.lat, x.s.lon)} · ${x.s.dbz} dBZ` +
+      `${x.s.mph > 2 ? ` · moving ${compass(x.s.toDeg)} ${Math.round(x.s.mph)} mph` : ''}</span></button>`).join('')
+      : '<span class="muted small">No rotation detected within 200 mi of Tampa right now.</span>';
+    $('#s3RotList').querySelectorAll('.s3-rot').forEach(b => b.addEventListener('click', () => {
+      const s = rotList[+b.dataset.r].s;
+      if (!prefs.rot) { prefs.rot = true; save(); renderSide(); render(); }
+      m3?.flyTo({ center: [s.lon, s.lat], zoom: 8.4, pitch: 58, bearing: m3.getBearing(), duration: 1600 });
+    }));
+    $('#s3RotLeg').innerHTML = prefs.rot && scene?.rot.length ? ROT.slice(1).map((r, i) =>
+      scene.rot.some(x => x.lvl === i + 1) ? `<span><i style="background:rgb(${r.color.join(',')});height:8px;border-radius:50%;width:8px"></i>${r.label} (${scene.rot.filter(x => x.lvl === i + 1).length})</span>` : '').join('') : '';
     if (!scene) { $('#s3Stats').textContent = ''; return; }
     const st = scene.storms;
     const tallest = st.reduce((a, s) => (!a || s.topKm > a.topKm ? s : a), null);

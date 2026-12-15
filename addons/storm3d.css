@@ -72,3 +72,7 @@
   #s3d:not(.s3-folded) .s3-bottom { display: none; }
   #s3d button { min-height: 40px; }
 }
+
+/* Rotation highlight (side list + disabled option) */
+#s3d .s3-off { opacity: .45; }
+#s3d .s3-rot b { font-size: 12px; }
