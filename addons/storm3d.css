@@ -1,0 +1,74 @@
+/* Add-on styles: 3D storm clouds (addons/storm3d.js) */
+.s3-sw { background: linear-gradient(180deg, #f6f7fb 0%, #c9ced8 55%, #7f8796 100%); }
+#s3d { position: absolute; inset: 0; z-index: 1510; background: #0d1117; color: var(--text, #e6edf3); }
+#s3d[hidden] { display: none; }
+#s3dMap { position: absolute; inset: 0; z-index: 0; }
+#s3d .s3-top, #s3d .s3-side, #s3d .s3-bottom, #s3d .s3-busy { z-index: 5; }
+#s3d .muted { color: var(--muted, #8b949e); }
+#s3d button {
+  background: var(--panel-2, #1c2128); color: var(--text, #e6edf3); border: 1px solid var(--line, #30363d);
+  border-radius: 7px; padding: 5px 10px; font: inherit; cursor: pointer; min-height: 32px;
+}
+#s3d button:hover { border-color: #58a6ff; }
+#s3d .s3-top {
+  position: absolute; top: 10px; left: 10px; right: 10px; display: flex; align-items: center; gap: 8px;
+  background: rgba(13, 17, 23, .86); border: 1px solid var(--line, #30363d); border-radius: 10px; padding: 8px 10px;
+  font-size: 13px; backdrop-filter: blur(6px);
+}
+#s3d .s3-title { font-weight: 700; margin-right: auto; }
+#s3d .s3-title .muted { font-weight: 400; }
+#s3d .s3-close { font-size: 20px; line-height: 1; padding: 2px 10px; }
+
+/* Options on the side */
+#s3d .s3-side {
+  position: absolute; top: 62px; right: 10px; bottom: 26px; width: 250px; overflow-y: auto;
+  background: rgba(13, 17, 23, .88); border: 1px solid var(--line, #30363d); border-radius: 10px; padding: 10px;
+  font-size: 13px; backdrop-filter: blur(6px); display: grid; align-content: start; gap: 12px;
+}
+#s3d.s3-folded .s3-side { display: none; }
+#s3d.s3-folded .s3-optbtn { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+#s3d .s3-grp { display: grid; gap: 6px; }
+#s3d .s3-h { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #8b949e); }
+#s3d .s3-side label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+#s3d .s3-side input[type=checkbox] { margin: 0; accent-color: #1f6feb; }
+#s3d .s3-row { justify-content: space-between; }
+#s3d .s3-row input[type=range] { width: 110px; }
+#s3d .s3-dot { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+#s3d .s3-wdot { background: linear-gradient(90deg, #50dc78, #ffe13c, #ff8c1e, #eb46c8); }
+#s3d .s3-levels { display: grid; gap: 5px; padding-left: 20px; font-size: 12px; }
+#s3d .s3-levels.off { opacity: .45; }
+#s3d .s3-seg { display: flex; }
+#s3d .s3-seg button { flex: 1; border-radius: 0; }
+#s3d .s3-seg button:first-child { border-radius: 7px 0 0 7px; }
+#s3d .s3-seg button:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
+#s3d .s3-seg button.on { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+#s3d .s3-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+#s3d .s3-btns button { flex: 1 1 auto; font-size: 12px; }
+#s3d .s3-list { display: grid; gap: 5px; }
+#s3d .s3-st { text-align: left; font-size: 12px; line-height: 1.35; padding: 6px 8px; }
+#s3d .s3-st span { color: var(--muted, #8b949e); }
+#s3d .s3-note { font-size: 11px; color: var(--muted, #8b949e); line-height: 1.4; }
+
+/* Bottom info */
+#s3d .s3-bottom {
+  position: absolute; left: 10px; bottom: 26px; max-width: min(560px, calc(100% - 330px)); display: grid; gap: 6px;
+  background: rgba(13, 17, 23, .86); border: 1px solid var(--line, #30363d); border-radius: 10px; padding: 8px 10px;
+  font-size: 12px; backdrop-filter: blur(6px);
+}
+#s3d.s3-folded .s3-bottom { max-width: min(560px, calc(100% - 70px)); }
+#s3d .s3-stats b { color: #fff; }
+#s3d .s3-wleg { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted, #8b949e); }
+#s3d .s3-wleg:empty { display: none; }
+#s3d .s3-wleg i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+#s3d .s3-busy {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(13, 17, 23, .9);
+  padding: 10px 16px; border-radius: 10px; border: 1px solid #30363d; font-size: 14px;
+}
+
+@media (max-width: 760px) {
+  #s3d .s3-top { top: max(8px, env(safe-area-inset-top)); left: 8px; right: 8px; }
+  #s3d .s3-side { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 52vh; }
+  #s3d .s3-bottom { left: 8px; right: 8px; bottom: 26px; max-width: none; }
+  #s3d:not(.s3-folded) .s3-bottom { display: none; }
+  #s3d button { min-height: 40px; }
+}
