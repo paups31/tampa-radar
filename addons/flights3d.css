@@ -1,0 +1,20 @@
+/* Add-on styles: live flights in the 3D storm clouds view (addons/flights3d.js) */
+#s3d .f3-dot { background: linear-gradient(90deg, #78e678, #ffe13c, #ff9628, #ff5a96, #be6eff); }
+#s3d .f3-row { display: grid; gap: 5px; }
+#s3d .f3-seg button { padding: 4px 6px; font-size: 12px; min-height: 28px; }
+#s3d .f3-seg button:disabled, #s3d #f3Grp input:disabled + .s3-dot { opacity: .45; }
+#s3d #f3Grp select {
+  background: var(--panel-2, #1c2128); color: var(--text, #e6edf3); border: 1px solid var(--line, #30363d);
+  border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 12px;
+}
+#s3d .f3-status { font-size: 12px; color: var(--muted, #8b949e); }
+#s3d .f3-status b { color: #fff; }
+#s3d .f3-card {
+  font-size: 12px; line-height: 1.45; background: rgba(28, 33, 40, .95); border: 1px solid #58a6ff;
+  border-radius: 8px; padding: 8px 9px; display: grid; gap: 6px;
+}
+#s3d .f3-card b { color: #fff; }
+#s3d .f3-card[hidden] { display: none; }
+#s3d .s3-note a { color: #58a6ff; }
+#s3d .f3-leg i { display: inline-block; width: 70px; height: 6px; border-radius: 3px; margin: 0 6px; vertical-align: middle; }
+@media (max-width: 760px) { #s3d .f3-seg button { min-height: 36px; } }

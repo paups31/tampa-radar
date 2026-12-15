@@ -48,6 +48,7 @@
     tracks: true, ground: true, labels: true, animate: true, vex: 3, rot: true, fade: false };
   try { const p = JSON.parse(localStorage.getItem(KEY) || '{}'); Object.assign(prefs, p, { lv: { ...prefs.lv, ...(p.lv || {}) } }); } catch { /* ignore */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* ignore */ } };
+  const hooks = { layers: [], tips: [], click: [] };   // filled by other add-ons through window.Storm3D.hooks
 
   // ---------------- panel section ----------------
   const sec = document.createElement('section');
@@ -107,6 +108,7 @@
           <button type="button" id="s3Here" title="Reload rain, clouds and wind for the area on screen">Load this area</button>
         </div>
       </div>
+      <div id="s3Ext" class="s3-ext"></div>
       <div class="s3-grp">
         <div class="s3-h">Storms near Tampa</div>
         <div id="s3List" class="s3-list"></div>
@@ -118,6 +120,7 @@
       <div id="s3Stats" class="s3-stats"></div>
       <div id="s3WLeg" class="s3-wleg"></div>
       <div id="s3RotLeg" class="s3-wleg"></div>
+      <div id="s3ExtBottom" class="s3-wleg"></div>
     </div>
     <div id="s3Busy" class="s3-busy" hidden>Loading…</div>`;
   wrap.appendChild(ov);
@@ -500,6 +503,8 @@
         fadeTrail: true, widthUnits: 'pixels', getWidth: d => d.lvl === 3 ? 5 : 4, capRounded: true, jointRounded: true,
         parameters: { depthCompare: 'always' }, updateTriggers: { getPath: vex } }));
     }
+    // Layers from other add-ons (e.g. addons/flights3d.js), drawn with the clouds so they hide inside solid clouds.
+    for (const f of hooks.layers) { try { L2.push(...(f({ vex, animT, see }) || [])); } catch (e) { console.warn(e); } }
     if (prefs.labels || rotOn) {
       const rotating = rotOn ? scene.rot.map(r => r.s) : [];
       const strongest = prefs.labels ? scene.storms.filter(s => s.dbz >= 45 && !rotating.includes(s)).sort((a, b) => b.dbz - a.dbz).slice(0, 8) : [];
@@ -687,9 +692,11 @@
       m3.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
       overlay = new deck.MapboxOverlay({
         interleaved: false, layers: [],
+        onClick: info => { for (const f of hooks.click) { try { if (f(info)) return true; } catch (e) { console.warn(e); } } },
         getTooltip: ({ object }) => {
           if (!object) return null;
           if (object.s) return { html: stormTip(object.s), style: TIP };
+          for (const f of hooks.tips) { const h = f(object); if (h) return { html: h, style: TIP }; }
           if (object.rc) return { html: `<b>Rain cloud</b> (estimated)<br>${object.rc.dbz.toFixed(0)} dBZ · ~${object.rc.rate.toFixed(2)} in/hr rain<br>${fromTampa(object.rc.lat, object.rc.lon)}`, style: TIP };
           return null;
         },
@@ -707,6 +714,7 @@
     }
     await loadAll(regionFromLeaflet());
     startAnim();
+    ov.dispatchEvent(new Event('s3open'));
     clearInterval(timer);
     timer = setInterval(() => { if (!ov.hidden) loadAll(null, true); }, 2 * 60e3);
   }
@@ -717,6 +725,7 @@
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     $s('#s3On').checked = false;
     $s('#s3Pill').textContent = 'off';
+    ov.dispatchEvent(new Event('s3close'));
   }
 
   // ---------------- events ----------------
@@ -738,6 +747,9 @@
   $('#s3Reset').addEventListener('click', () => m3?.easeTo({ pitch: 60, bearing: -20, duration: 800 }));
   $('#s3Here').addEventListener('click', () => m3 && loadAll(regionFrom3D()));
 
+  // Hooks for other add-ons: extra deck.gl layers, tooltips, clicks, a side-panel slot and a bottom slot.
   window.Storm3D = { open: () => { if (ov.hidden) { $s('#s3On').checked = true; return open(); } }, isOpen: () => !ov.hidden, element: ov,
-    counts: () => scene && { storms: scene.storms.length, puffs: scene.puffs.length, drops: scene.drops.length, streams: scene.streams.length } };
+    counts: () => scene && { storms: scene.storms.length, puffs: scene.puffs.length, drops: scene.drops.length, streams: scene.streams.length },
+    hooks, render: () => render(), startAnim: () => startAnim(), map: () => m3, region: () => region, vex: () => prefs.vex,
+    animating: () => prefs.animate, storms: () => scene?.storms || [], shapes: () => scene?.shapes, side: $('#s3Ext'), bottom: $('#s3ExtBottom'), fromTampa, compass, offset };
 })();
